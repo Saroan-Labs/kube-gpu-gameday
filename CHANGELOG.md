@@ -1,5 +1,9 @@
 # Changelog
 
+## v0.1.1 (2026-12-05)
+
+- Fixed: `go install ...@v0.1.1` builds reported version `dev`; they now report the module version.
+
 ## v0.1.0 (2026-12-05)
 
 First version.
