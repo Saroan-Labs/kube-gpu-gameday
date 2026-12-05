@@ -1,0 +1,60 @@
+apiVersion: kube-gpu-gameday/v1
+name: mokka-thermal-recovery
+description: >
+  Overheat one mock GPU past its slowdown limit; expect NVSentinel to flag it,
+  cordon and drain the node, the workload to move, and the node to come back
+  once the GPU cools. Mirrors NVIDIA's Mokka + NVSentinel thermal demo.
+
+target:
+  node: nvml-mock-nvsentinel-worker   # kind worker name from NVIDIA's demo; check `kubectl get nodes`
+  gpu: "0"
+
+workload:
+  namespace: default
+  selector: app=gpu-sample
+  minReady: 1
+
+inject:
+  backend: mokka
+  mokka:
+    namespace: mokka
+    podSelector: app.kubernetes.io/name=nvml-mock
+    command: temp
+    tempC: 142          # must clear the profile's slowdown threshold (87 °C on the h100 profile)
+    revert: true        # nvml-mock-ctl reset --gpu 0 after the fault phase
+
+checks:
+  - name: detected
+    type: detected
+    target: 60s
+    timeout: 5m
+    signals:
+      conditionsTrue: [GpuThermalMarginWatch]
+  - name: cordoned
+    type: cordoned
+    target: 90s
+    timeout: 5m
+  - name: drained
+    type: drained
+    target: 3m
+    timeout: 8m
+    after: cordoned
+  - name: rescheduled
+    type: rescheduled
+    target: 5m
+    timeout: 10m
+
+afterRevert:
+  - name: cleared
+    type: cleared
+    target: 2m
+    timeout: 5m
+    signals:
+      conditionsTrue: [GpuThermalMarginWatch]
+  - name: uncordoned
+    type: uncordoned
+    target: 3m
+    timeout: 8m
+
+settings:
+  pollInterval: 2s

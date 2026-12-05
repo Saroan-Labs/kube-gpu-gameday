@@ -1,0 +1,63 @@
+apiVersion: kube-gpu-gameday/v1
+name: mokka-xid79-ecc
+description: >
+  Uncorrectable ECC with Xid 79 on one mock GPU. Expect detection, cordon,
+  drain, reschedule, an alert and the service back within its SLO. Xid/ECC
+  faults are latched, so no automatic uncordon is expected afterwards.
+
+target:
+  node: nvml-mock-nvsentinel-worker
+  gpu: "0"
+
+workload:
+  namespace: default
+  selector: app=gpu-sample
+  minReady: 1
+
+inject:
+  backend: mokka
+  mokka:
+    command: fail
+    mode: ecc_uncorrectable
+    xid: 79              # reaches the kernel log only with nodeAgent.kernelLog.enabled=true
+    revert: true         # nvml-mock-ctl fail --gpu 0 --mode healthy at the end
+
+checks:
+  - name: detected
+    type: detected
+    target: 60s
+    timeout: 5m
+    # no signals given: defaults (NVSentinel conditions, EKS condition,
+    # cordon-reason label, nvidia.com/gpu allocatable drop)
+  - name: cordoned
+    type: cordoned
+    target: 2m
+    timeout: 5m
+  - name: drained
+    type: drained
+    target: 3m
+    timeout: 8m
+    after: cordoned
+  - name: rescheduled
+    type: rescheduled
+    target: 5m
+    timeout: 10m
+  - name: alert
+    type: alert
+    required: false
+    alertmanager: http://localhost:9093   # kubectl port-forward svc/alertmanager 9093
+    alertname: GPUXidError                # your alert's name
+    matchers:
+      node: nvml-mock-nvsentinel-worker
+    target: 3m
+    timeout: 8m
+  - name: slo
+    type: http
+    required: false
+    url: http://localhost:8000/health     # port-forward to the inference service
+    expectStatus: 200
+    maxLatency: 500ms
+    consecutive: 3
+    after: rescheduled
+    target: 6m
+    timeout: 12m

@@ -1,0 +1,42 @@
+apiVersion: kube-gpu-gameday/v1
+name: manual-training-checkpoint
+description: >
+  An operator breaks a GPU by hand (e.g. drains it, or pulls power on a lab
+  box). Times detection, cordon and whether the training job resumes from its
+  last checkpoint on another node.
+
+target:
+  node: gpu-node-3
+
+workload:
+  namespace: training
+  selector: job-name=llm-finetune
+  minReady: 1
+
+inject:
+  backend: manual
+  manual:
+    instructions: "Run the agreed fault on gpu-node-3 (see runbook step 4)."
+
+checks:
+  - name: detected
+    type: detected
+    target: 2m
+  - name: cordoned
+    type: cordoned
+    target: 3m
+  - name: rescheduled
+    type: rescheduled
+    target: 10m
+  - name: resumed
+    type: log
+    namespace: training
+    selector: job-name=llm-finetune
+    pattern: "(?i)resum(ed|ing) from checkpoint"
+    after: rescheduled
+    target: 20m
+    timeout: 40m
+    hint: "The job restarted from scratch or not at all. Save checkpoints more often and restart from the latest one automatically."
+
+settings:
+  defaultTimeout: 30m

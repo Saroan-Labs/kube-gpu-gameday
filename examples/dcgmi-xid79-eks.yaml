@@ -1,0 +1,47 @@
+apiVersion: kube-gpu-gameday/v1
+name: dcgmi-xid79-eks
+description: >
+  Real GPU node, staging only. Inject Xid 79 into DCGM field 230 (as in the
+  EKS node auto-repair guide). The fault cannot be cleared: the node must be
+  replaced. Times detection, workload reschedule and service recovery.
+
+target:
+  node: ip-10-0-1-23.eu-west-2.compute.internal   # a node you are happy to recycle
+  gpu: "0"
+
+workload:
+  namespace: inference
+  selector: app=vllm
+  minReady: 1
+
+inject:
+  backend: dcgmi
+  dcgmi:
+    namespace: default
+    pod: xid-inject      # privileged pod on the target node with dcgmi + host networking (see the EKS guide)
+    gpuID: 0
+    xid: 79
+    allowLabel: kube-gpu-gameday/allow-irreversible=true   # you must label the node yourself
+
+checks:
+  - name: detected
+    type: detected
+    target: 2m
+    timeout: 10m
+    signals:
+      conditionsFalse: [AcceleratedHardwareReady]   # EKS node monitoring agent
+      conditionsTrue: [SysLogsXIDError]             # NVSentinel, if installed
+  - name: rescheduled
+    type: rescheduled
+    target: 15m          # node replacement waits ~10 min on EKS before acting
+    timeout: 30m
+  - name: slo
+    type: http
+    url: http://localhost:8000/health
+    after: rescheduled
+    target: 20m
+    timeout: 35m
+
+settings:
+  pollInterval: 5s
+  defaultTimeout: 30m
